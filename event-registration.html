@@ -1,0 +1,517 @@
+%%[
+/* ================================================= */
+/* PRELOAD SLOT DATA (Feb 20–28) */
+/* ================================================= */
+
+SET @startDate = "2026-02-20"
+SET @dateJSON = "{"
+
+FOR @d = 0 TO 8 DO
+
+  SET @currentDate = FormatDate(DateAdd(@startDate,@d,"D"),"yyyy-MM-dd")
+
+  SET @rows = LookupRows("Event_Registration","SessionDate",@currentDate)
+
+  SET @boys = 0
+  SET @girls = 0
+
+  IF RowCount(@rows) > 0 THEN
+    FOR @r = 1 TO RowCount(@rows) DO
+
+      SET @row = Row(@rows,@r)
+
+      SET @b = Field(@row,"noofBoys")
+      SET @g = Field(@row,"noofGirls")
+
+      IF EMPTY(@b) THEN SET @b = 0 ENDIF
+      IF EMPTY(@g) THEN SET @g = 0 ENDIF
+
+      SET @boys = Add(@boys,@b)
+      SET @girls = Add(@girls,@g)
+
+    NEXT @r
+  ENDIF
+
+  SET @boysRemaining = Subtract(50,@boys)
+  SET @girlsRemaining = Subtract(50,@girls)
+
+  IF @boysRemaining < 0 THEN SET @boysRemaining = 0 ENDIF
+  IF @girlsRemaining < 0 THEN SET @girlsRemaining = 0 ENDIF
+
+  SET @dateJSON = Concat(@dateJSON,
+    '"',@currentDate,'":{"boys":',@boysRemaining,',"girls":',@girlsRemaining,'}'
+  )
+
+  IF @d < 8 THEN
+    SET @dateJSON = Concat(@dateJSON,",")
+  ENDIF
+
+NEXT @d
+
+SET @dateJSON = Concat(@dateJSON,"}")
+
+/* ================================================= */
+/* FORM SUBMISSION */
+/* ================================================= */
+
+SET @submitted = RequestParameter("submitted")
+
+SET @success = ""
+SET @error   = ""
+
+IF @submitted == "true" THEN
+
+  SET @selectedDate = RequestParameter("sessionDate")
+
+  SET @parentName   = Trim(RequestParameter("parentName"))
+  SET @parentMobile = Trim(RequestParameter("parentMobile"))
+  SET @parentEmail  = Lowercase(Trim(RequestParameter("parentEmail")))
+
+  IF EMPTY(@selectedDate) THEN
+     SET @error = "Please select session date."
+  ENDIF
+
+
+  /* CURRENT COUNT */
+
+  SET @rows = LookupRows("Event_Registration","SessionDate",@selectedDate)
+
+  SET @boysCount = 0
+  SET @girlsCount = 0
+
+  IF RowCount(@rows) > 0 THEN
+
+    FOR @r = 1 TO RowCount(@rows) DO
+
+      SET @row = Row(@rows,@r)
+
+      SET @boysCount  = Add(@boysCount,Field(@row,"noofBoys"))
+      SET @girlsCount = Add(@girlsCount,Field(@row,"noofGirls"))
+
+    NEXT @r
+
+  ENDIF
+
+
+  /* NEW COUNT */
+
+  SET @newBoys = 0
+  SET @newGirls = 0
+
+  FOR @i = 1 TO 4 DO
+
+    SET @gender = RequestParameter(Concat("gender",@i))
+
+    IF @gender == "Boy" THEN
+       SET @newBoys = Add(@newBoys,1)
+    ELSEIF @gender == "Girl" THEN
+       SET @newGirls = Add(@newGirls,1)
+    ENDIF
+
+  NEXT @i
+
+
+  /* VALIDATION */
+
+  IF Add(@boysCount,@newBoys) > 50 THEN
+
+     SET @error = Concat("Only ",Subtract(50,@boysCount)," Boys seats left.")
+
+  ELSEIF Add(@girlsCount,@newGirls) > 50 THEN
+
+     SET @error = Concat("Only ",Subtract(50,@girlsCount)," Girls seats left.")
+
+  ELSE
+
+     InsertData("Event_Registration",
+
+      "SessionDate",@selectedDate,
+
+      "ParentEmail",@parentEmail,
+      "ParentName",@parentName,
+      "ParentMobile",@parentMobile,
+
+      "noofBoys",@newBoys,
+      "noofGirls",@newGirls,
+
+      "Child1Name",RequestParameter("childName1"),
+      "Child1Gender",RequestParameter("gender1"),
+
+      "Child2Name",RequestParameter("childName2"),
+      "Child2Gender",RequestParameter("gender2"),
+
+      "Child3Name",RequestParameter("childName3"),
+      "Child3Gender",RequestParameter("gender3"),
+
+      "Child4Name",RequestParameter("childName4"),
+      "Child4Gender",RequestParameter("gender4"),
+
+      "CreatedDate",Now()
+
+     )
+
+     SET @success = "Registration Saved Successfully!"
+
+  ENDIF
+
+ENDIF
+]%%
+
+
+<!DOCTYPE html>
+<html>
+<head>
+
+<title>Event Registration</title>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+<style>
+
+body{
+font-family:Poppins;
+background:linear-gradient(135deg,#667eea,#764ba2);
+min-height:100vh;
+display:flex;
+align-items:center;
+justify-content:center;
+}
+
+.card{
+border-radius:15px;
+box-shadow:0 10px 25px rgba(0,0,0,0.2);
+}
+
+.capacity{
+font-weight:600;
+}
+
+.child-card{
+background:#f8f9ff;
+border-radius:10px;
+padding:15px;
+margin-bottom:10px;
+border-left:4px solid #667eea;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="row justify-content-center">
+
+<div class="col-lg-8">
+
+<div class="card p-4">
+
+<h3 class="text-center mb-3">Event Registration</h3>
+
+<div class="alert alert-info text-center capacity" id="capacityMsg">
+Select date to view seats availability
+</div>
+
+
+%%[ IF NOT EMPTY(@success) THEN ]%%
+<div class="alert alert-success">%%=v(@success)=%%</div>
+%%[ ENDIF ]%%
+
+%%[ IF NOT EMPTY(@error) THEN ]%%
+<div class="alert alert-danger">%%=v(@error)=%%</div>
+%%[ ENDIF ]%%
+
+
+<form method="post" id="regForm">
+
+<input type="hidden" name="submitted" value="true">
+
+<!-- Parent First Name / Last Name -->
+
+<div class="row mb-3">
+
+<div class="col-md-6">
+
+<label class="form-label">Parent First Name</label>
+
+<input type="text"
+name="parentFirstName"
+class="form-control"
+required>
+
+</div>
+
+<div class="col-md-6">
+
+<label class="form-label">Parent Last Name</label>
+
+<input type="text"
+name="parentLastName"
+class="form-control"
+required>
+
+</div>
+
+</div>
+
+
+<!-- Mobile / Email -->
+
+<div class="row mb-3">
+
+<div class="col-md-6">
+
+<label class="form-label">Mobile</label>
+
+<input type="text"
+name="parentMobile"
+id="mobile"
+class="form-control"
+pattern="[0-9]{10}"
+required>
+
+<div class="text-danger small" id="mobileError"></div>
+
+</div>
+
+<div class="col-md-6">
+
+<label class="form-label">Email</label>
+
+<input type="email"
+name="parentEmail"
+class="form-control"
+required>
+
+</div>
+
+</div>
+
+
+<!-- Date / Children Count -->
+
+<div class="row mb-3">
+
+<div class="col-md-6">
+
+<label class="form-label">Session Date</label>
+
+<input type="date"
+id="sessionDate"
+name="sessionDate"
+class="form-control"
+required
+min="2026-02-20"
+max="2026-02-28">
+
+</div>
+
+<div class="col-md-6">
+
+<label class="form-label">No of Children</label>
+
+<input type="number"
+id="childCount"
+class="form-control"
+min="1"
+max="4"
+required>
+
+</div>
+
+</div>
+
+
+<!-- Children Container -->
+
+<div id="childrenContainer"></div>
+
+
+<button type="submit" class="btn btn-primary w-100 mt-3">
+Register
+</button>
+
+</form>
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+
+<script>
+
+var slotData = %%=v(@dateJSON)=%%;
+
+var boysRemaining=0;
+var girlsRemaining=0;
+
+
+/* DATE CHANGE */
+
+document.getElementById("sessionDate").addEventListener("change",function(){
+
+var date=this.value;
+
+if(slotData[date]){
+
+boysRemaining=slotData[date].boys;
+girlsRemaining=slotData[date].girls;
+
+document.getElementById("capacityMsg").innerHTML=
+"Seats Available → Boys: "+boysRemaining+
+" | Girls: "+girlsRemaining;
+
+}
+
+});
+
+
+/* CHILD COUNT */
+
+document.getElementById("childCount").addEventListener("input",function(){
+
+var count=parseInt(this.value)||0;
+
+if(count>4) count=4;
+
+var totalSeats=boysRemaining+girlsRemaining;
+
+if(count>totalSeats){
+
+count=totalSeats;
+alert("Only "+totalSeats+" seats available");
+
+}
+
+this.value=count;
+
+renderChildren(count);
+
+});
+
+
+/* RENDER CHILDREN */
+
+function renderChildren(count){
+
+var html="";
+
+for(var i=1;i<=count;i++){
+
+html+=`
+
+<div class="child-card">
+
+<div class="row">
+
+<div class="col-md-6">
+
+<label class="form-label">
+Child ${i} Name
+</label>
+
+<input type="text"
+name="childName${i}"
+class="form-control"
+required>
+
+</div>
+
+<div class="col-md-6">
+
+<label class="form-label">
+Gender
+</label>
+
+<select name="gender${i}"
+class="form-select"
+onchange="validateGender(this)"
+required>
+
+<option value="">Select</option>
+<option value="Boy">Boy</option>
+<option value="Girl">Girl</option>
+
+</select>
+
+</div>
+
+</div>
+
+</div>
+
+`;
+
+}
+
+document.getElementById("childrenContainer").innerHTML=html;
+
+}
+
+
+/* GENDER VALIDATION */
+
+function validateGender(select){
+
+var boys=0;
+var girls=0;
+
+document.querySelectorAll("select").forEach(function(s){
+
+if(s.value=="Boy") boys++;
+if(s.value=="Girl") girls++;
+
+});
+
+if(boys>boysRemaining){
+
+alert("No more Boys seats available");
+select.value="";
+
+}
+
+if(girls>girlsRemaining){
+
+alert("No more Girls seats available");
+select.value="";
+
+}
+
+}
+
+
+/* MOBILE VALIDATION */
+
+document.getElementById("mobile").addEventListener("input",function(){
+
+if(!/^[0-9]{10}$/.test(this.value)){
+
+document.getElementById("mobileError").innerHTML=
+"Enter valid 10 digit mobile number";
+
+}else{
+
+document.getElementById("mobileError").innerHTML="";
+
+}
+
+});
+
+</script>
+
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+</body>
+</html>
+
